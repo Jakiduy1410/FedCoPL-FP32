@@ -1,3 +1,4 @@
+import os
 import copy
 from functools import reduce
 import logging
@@ -380,7 +381,7 @@ class TrainingStrategy(object):
             shuffle=True,
             worker_init_fn=seed_worker,
             generator=g,
-            num_workers=8,
+            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
             drop_last=False,
             pin_memory=(torch.cuda.is_available()),
         )
@@ -390,7 +391,7 @@ class TrainingStrategy(object):
                 val_data,
                 batch_size=self.config.BATCH_SIZE,
                 shuffle=False,
-                num_workers=8,
+                num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
                 drop_last=False,
             )
         else:
@@ -994,7 +995,7 @@ class TrainingStrategy(object):
 #             shuffle=True,
 #             worker_init_fn=seed_worker,
 #             generator=g,
-#             num_workers=8,
+#             num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
 #             drop_last=False,
 #             pin_memory=(torch.cuda.is_available()),
 #         )
@@ -1004,7 +1005,7 @@ class TrainingStrategy(object):
 #                 val_data,
 #                 batch_size=self.config.BATCH_SIZE,
 #                 shuffle=False,
-#                 num_workers=8,
+#                 num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
 #                 drop_last=False,
 #             )
 #         else:

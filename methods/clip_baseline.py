@@ -1,3 +1,4 @@
+import os
 import logging
 
 import clip
@@ -51,7 +52,7 @@ class ClipBaseline(object):
         # Define the data loader
         test_loader = torch.utils.data.DataLoader(
             data, batch_size=self.config.BATCH_SIZE,
-            num_workers=8,
+            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
         )
         # Build textual prompts
         prompts = [

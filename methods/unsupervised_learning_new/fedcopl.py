@@ -1,3 +1,4 @@
+import os
 import logging
 import torch
 from accelerate import Accelerator
@@ -100,6 +101,10 @@ class TrainerBase:
     def model_backward_and_update(self, loss, names=None):
         self.model_zero_grad(names)
         self.model_backward(loss)
+        _clip = float(os.environ.get("GRAD_CLIP_NORM", "1.0") or 0)
+        if _clip > 0 and hasattr(self, "model"):
+            torch.nn.utils.clip_grad_norm_(self.model.image_encoder.transformer.ctx_learner.parameters(), max_norm=_clip)
+            torch.nn.utils.clip_grad_norm_(self.model.prompt_learner.ctx_learner.parameters(), max_norm=_clip)
         self.model_update(names)
 
     def detect_anomaly(self, loss):
@@ -231,7 +236,7 @@ class FedCoPL(TrainerBase):
             shuffle=True,
             worker_init_fn=seed_worker,
             generator=g,
-            num_workers=8,
+            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
             drop_last=False,
             pin_memory=(torch.cuda.is_available()),
         )
@@ -241,7 +246,7 @@ class FedCoPL(TrainerBase):
                 val_data,
                 batch_size=self.config.BATCH_SIZE,
                 shuffle=False,
-                num_workers=8,
+                num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
                 drop_last=False,
             )
         else:
@@ -283,12 +288,17 @@ class FedCoPL(TrainerBase):
         loss = None
 
         # 3. start training:
-        for epoch in range((round%self.config.num_repesudo_round)*10, (round%self.config.num_repesudo_round)*10 + self.config.EPOCHS):
+        _ep_start = (
+            round * self.config.EPOCHS
+            if os.environ.get("MONOTONIC_COSINE_20R", "1") == "1"
+            else (round % self.config.num_repesudo_round) * self.config.EPOCHS
+        )
+        for epoch in range(_ep_start, _ep_start + self.config.EPOCHS):
             log.info(f"Run Epoch {epoch}")
             total_loss = 0
             accum_iter = self.config.ACCUMULATION_ITER
 
-            loss, total_losS = self._train_epoch(
+            loss, total_loss = self._train_epoch(
                 loss,
                 total_loss,
                 train_loader,
@@ -424,7 +434,18 @@ class FedCoPL(TrainerBase):
 
         conf_thr_1 = torch.quantile(entropys, (1 - target_quantile_entropy/100)).cpu().item()
 
-        indices = torch.nonzero((max_values > conf_thr) & (entropys < conf_thr_1)).squeeze()
+        indices = torch.nonzero((max_values > conf_thr) & (entropys < conf_thr_1)).reshape(-1)
+        if indices.numel() == 0:
+            _lg64 = output_logits.double()
+            _zmax, _amax = _lg64.max(dim=1, keepdim=True)
+            _mask = torch.zeros_like(_lg64, dtype=torch.bool).scatter_(1, _amax, True)
+            _log_odds = _zmax.squeeze(1) - torch.logsumexp(_lg64.masked_fill(_mask, float("-inf")), dim=1)
+            _ent64 = -(_lg64.softmax(dim=1) * _lg64.log_softmax(dim=1)).sum(dim=1)
+            _lo_thr = torch.quantile(_log_odds, target_quantile_confidence / 100.0)
+            _en_thr = torch.quantile(_ent64, 1.0 - target_quantile_entropy / 100.0)
+            indices = torch.nonzero((_log_odds > _lo_thr) & (_ent64 < _en_thr)).reshape(-1)
+            if indices.numel() == 0:
+                indices = torch.nonzero((_log_odds >= _lo_thr) & (_ent64 <= _en_thr)).reshape(-1)
 
         selected_labels = max_indices[indices]
         selected_features = features[indices]
@@ -442,7 +463,7 @@ class FedCoPL(TrainerBase):
         for i in range(len(selected_labels)):
             if selected_labels[i] == gt_labels[i]:
                 correct += 1        
-        acc = correct / len(selected_labels)   
+        acc = correct / max(1, len(selected_labels))
 
         return local_feature, data_distribution, acc, filepaths, probs, output_logits, features
 
@@ -513,7 +534,7 @@ class FedCoPL(TrainerBase):
             if max_indices == gt_labels[i]:
                 correct += 1        
     
-        acc = correct / len(selected_labels)
+        acc = correct / max(1, len(selected_labels))
         log.info(f"\t label_estimate_acc: {acc}")
 
         for idx in range(len(gt_labels)):
@@ -622,7 +643,7 @@ class FedCoPL(TrainerBase):
             loss_cum.update(loss.item())
             if (i + 1) % 10 == 0 or (i + 1) == len(train_loader):
                 log.info(
-                    f"epoch [{epoch}/{(self.config.EPOCHS * self.config.num_repesudo_round)}][{(i + 1)}/{len(train_loader)}]  \t" 
+                    f"epoch [{epoch}/{self.config.EPOCHS * (self.config.round if os.environ.get('MONOTONIC_COSINE_20R', '1') == '1' else self.config.num_repesudo_round)}][{(i + 1)}/{len(train_loader)}]  \t" 
                     f"loss {loss_cum.val:.3f} ({loss_cum.avg:.3f})\t"
                     f"acc {acc_cum.val:.3f} ({acc_cum.avg:.3f})\t"
                 )
@@ -708,7 +729,7 @@ class FedCoPL(TrainerBase):
         # Define the data loader
         test_loader = torch.utils.data.DataLoader(
             data, batch_size=self.config.BATCH_SIZE,
-            num_workers=8,
+            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
             drop_last=False,
             pin_memory=True if torch.cuda.is_available() else False,
         )

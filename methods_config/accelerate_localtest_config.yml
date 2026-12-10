@@ -1,6 +1,6 @@
 compute_environment: LOCAL_MACHINE
 distributed_type: 'NO'
-fp16: false
+mixed_precision: 'no'
 machine_rank: 0
 main_process_ip: null
 main_process_port: null

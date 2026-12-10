@@ -1,3 +1,4 @@
+import os
 import logging
 
 import numpy as np
@@ -68,7 +69,7 @@ def compute_unlabled_logits(
             dataset,
             batch_size=64,
             shuffle=False,
-            num_workers=8,
+            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
             drop_last=False,
             pin_memory=True if torch.cuda.is_available() else False,
     )

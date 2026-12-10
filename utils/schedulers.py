@@ -1,3 +1,4 @@
+import os
 import logging
 import math
 
@@ -16,7 +17,11 @@ def make_scheduler(optimizer, config, double=False, teacher=False):
         else:
             total_iters = config.s_EPOCHS
     else:
-        total_iters = config.EPOCHS * config.num_repesudo_round
+        total_iters = (
+            config.EPOCHS * config.round
+            if os.environ.get("MONOTONIC_COSINE_20R", "1") == "1"
+            else config.EPOCHS * config.num_repesudo_round
+        )
     if config.SCHEDULER == "cosine":
         lr_scheduler = WarmupCosineSchedule(
             optimizer, warmup_steps=warmup, t_total=total_iters)
@@ -45,7 +50,7 @@ class WarmupCosineSchedule(LambdaLR):
         self.t_total = t_total
         self.cycles = cycles
         super(WarmupCosineSchedule, self).__init__(
-            optimizer, self.lr_lambda, last_epoch=last_epoch, verbose=True
+            optimizer, self.lr_lambda, last_epoch=last_epoch
         )
 
     def lr_lambda(self, step):

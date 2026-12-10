@@ -114,11 +114,13 @@ def become_deterministic(seed=0):
     # torch.backends.cudnn.enabled = False # train speed is slower after enabling this opts.
 
     # https://pytorch.org/docs/stable/generated/torch.use_deterministic_algorithms.html
-    os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':16:8'
+    os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
     # torch.autograd.set_detect_anomaly(True)
 
     # avoiding nondeterministic algorithms (see https://pytorch.org/docs/stable/notes/randomness.html)
     torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
 
 
 class Config(object):
@@ -193,7 +195,7 @@ class TrainSampler(object):
             # Create the dataloader
             dataloader = DataLoader(dataset, 
                                     batch_size=bs, 
-                                    num_workers=6,
+                                    num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
                                     drop_last=False,
                                     pin_memory=(torch.cuda.is_available()),
                                     shuffle=True)
@@ -395,7 +397,7 @@ class PoolsAggregation:
         for pool_id in pool_ids.unique():
             mask = pool_ids == pool_id
             cur_pool = self.cls_pools_dict[pool_id.item()]
-            cur_pool.batch_update(feat_idxs[mask], feat_uncs[mask]) # in_pool[mask] = 
+            cur_pool.batch_update(feat_idxs[mask.to(feat_idxs.device)], feat_uncs[mask.to(feat_uncs.device)]) # in_pool[mask] = 
 
 
     def get_all_feat_idxs(self):
@@ -517,6 +519,8 @@ class ClassPool:
             feat_idxs (torch.Tensor): A tensor of feature indices, better to be ascending order.
             feat_unc (torch.Tensor): A tensor of feature uncertainties.
         """
+        if self.pool_max_capacity <= 0:
+            return False
         feat_unc = feat_unc.to(self.pool_unc.device)
         if self.pool_capacity < self.pool_max_capacity:
             if feat_unc < 1e4:

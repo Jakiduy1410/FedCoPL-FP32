@@ -1,3 +1,4 @@
+import numpy as np
 import logging
 import os
 
@@ -13,6 +14,43 @@ from data.extract_features import (
 log = logging.getLogger(__name__)
 import torchvision.transforms as transforms
 from torchvision.transforms import Compose, ToTensor, Normalize
+
+
+_RAM_IMG_ARRAY = None
+_RAM_IMG_INDEX = {}
+_RAM_IMG_FALLBACK = {}
+
+
+def preload_ram_image_cache(filepaths):
+    global _RAM_IMG_ARRAY, _RAM_IMG_INDEX, _RAM_IMG_FALLBACK
+    if os.environ.get("RAM_IMAGE_CACHE", "1") != "1":
+        return 0
+    unique_paths = [p for p in dict.fromkeys(filepaths) if p not in _RAM_IMG_INDEX and p not in _RAM_IMG_FALLBACK]
+    if not unique_paths:
+        return len(_RAM_IMG_INDEX) + len(_RAM_IMG_FALLBACK)
+    base = 0 if _RAM_IMG_ARRAY is None else len(_RAM_IMG_ARRAY)
+    expected_shape = None if _RAM_IMG_ARRAY is None else _RAM_IMG_ARRAY.shape[1:]
+    stacked_list = []
+    stacked_paths = []
+    for p in unique_paths:
+        if not os.path.exists(p):
+            continue
+        with Image.open(p) as _im:
+            arr = np.asarray(_im.convert("RGB"), dtype=np.uint8)
+        if expected_shape is None:
+            expected_shape = arr.shape
+        if arr.shape == expected_shape:
+            stacked_list.append(arr)
+            stacked_paths.append(p)
+        else:
+            _RAM_IMG_FALLBACK[p] = arr
+    if stacked_list:
+        chunk = np.stack(stacked_list, axis=0)
+        _RAM_IMG_ARRAY = chunk if _RAM_IMG_ARRAY is None else np.concatenate([_RAM_IMG_ARRAY, chunk], axis=0)
+        for off, p in enumerate(stacked_paths):
+            _RAM_IMG_INDEX[p] = base + off
+    return len(_RAM_IMG_INDEX) + len(_RAM_IMG_FALLBACK)
+
 
 class CustomDataset(Dataset):
     def __init__(
@@ -119,12 +157,18 @@ class CustomDataset(Dataset):
             img = self.features[index]
             aug_1 = self.features[index]
         else:
-            img = Image.open(self.filepaths[index]).convert("RGB")
+            _fp = self.filepaths[index]
+            _ram_idx = _RAM_IMG_INDEX.get(_fp)
+            if _ram_idx is not None:
+                img = Image.fromarray(_RAM_IMG_ARRAY[_ram_idx])
+            elif _fp in _RAM_IMG_FALLBACK:
+                img = Image.fromarray(_RAM_IMG_FALLBACK[_fp])
+            else:
+                img = Image.open(_fp).convert("RGB")
             if self.aug1_transform is not None:
                 aug_1 = self.aug1_transform(img)
             else:
-                img1 = self.transform(img)
-                aug_1 = img1
+                aug_1 = 0
 
             if self.transform is not None:
                 img = self.transform(img)

@@ -86,7 +86,7 @@ def prepare_image_features(clip_model, dataset,
             dataset,
             batch_size=128,
             shuffle=False,
-            num_workers=8,
+            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
             drop_last=False,
     )
     # get image features save path

@@ -1,0 +1,21 @@
+# Datasets & caches
+dataset/
+cifar10_raw_cache/
+data_cache/
+
+# Outputs, logs & checkpoints
+logs/
+output/
+script_results/
+*.pt
+*.pth
+*.ckpt
+
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.pytest_cache/
+.venv/
+venv/

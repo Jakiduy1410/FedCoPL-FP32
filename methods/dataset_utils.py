@@ -169,8 +169,8 @@ def get_dataloader(args, dataset, datadir, train_bs, test_bs, dataidxs=None):
         train_ds = dl_obj(datadir, dataidxs=dataidxs, train=True, transform=transform_train, download=True)
         test_ds = dl_obj(datadir, train=False, transform=transform_test, download=True)
 
-        train_dl = data.DataLoader(dataset=train_ds, batch_size=train_bs, drop_last=False, shuffle=True, num_workers=6)
-        test_dl = data.DataLoader(dataset=test_ds, batch_size=test_bs, shuffle=False, num_workers=6)
+        train_dl = data.DataLoader(dataset=train_ds, batch_size=train_bs, drop_last=False, shuffle=True, num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))))
+        test_dl = data.DataLoader(dataset=test_ds, batch_size=test_bs, shuffle=False, num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))))
 
     elif dataset == 'cifar100':
         dl_obj = CIFAR100_truncated
@@ -200,8 +200,8 @@ def get_dataloader(args, dataset, datadir, train_bs, test_bs, dataidxs=None):
         train_ds = dl_obj(datadir, dataidxs=dataidxs, train=True, transform=transform_train, download=True)
         test_ds = dl_obj(datadir, train=False, transform=transform_test, download=True)
 
-        train_dl = data.DataLoader(dataset=train_ds, batch_size=train_bs, drop_last=False, shuffle=True, num_workers=6)
-        test_dl = data.DataLoader(dataset=test_ds, batch_size=test_bs, shuffle=False, num_workers=6)
+        train_dl = data.DataLoader(dataset=train_ds, batch_size=train_bs, drop_last=False, shuffle=True, num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))))
+        test_dl = data.DataLoader(dataset=test_ds, batch_size=test_bs, shuffle=False, num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))))
 
     elif dataset == 'tinyimagenet':
         dl_obj = ImageFolder_custom
@@ -224,8 +224,8 @@ def get_dataloader(args, dataset, datadir, train_bs, test_bs, dataidxs=None):
         train_ds = dl_obj(datadir+'/train/', dataidxs=dataidxs, transform=transform_train)
         test_ds = dl_obj(datadir+'/val/', transform=transform_test)
 
-        train_dl = data.DataLoader(dataset=train_ds, batch_size=train_bs, drop_last=False, shuffle=True, num_workers=6)
-        test_dl = data.DataLoader(dataset=test_ds, batch_size=test_bs, shuffle=False, num_workers=6)
+        train_dl = data.DataLoader(dataset=train_ds, batch_size=train_bs, drop_last=False, shuffle=True, num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))))
+        test_dl = data.DataLoader(dataset=test_ds, batch_size=test_bs, shuffle=False, num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))))
 
     else:
         raise NotImplementedError("dataset not implemented")
