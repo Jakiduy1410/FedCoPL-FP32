@@ -36,10 +36,20 @@ def gpu_worker_main(worker_idx, gpu_id, task_queue, result_queue, worker_init_cf
             sys.path.insert(0, repo_dir)
 
         import logging
+        import warnings
         import torch
 
         torch.set_num_threads(1)
-        logging.getLogger().setLevel(logging.WARNING)
+        warnings.filterwarnings("ignore", message=".*lr_scheduler\\.step.*")
+        warnings.filterwarnings("ignore", message=".*epoch parameter.*")
+        _lvl_name = os.environ.get("WORKER_LOG_LEVEL", "INFO").upper()
+        _lvl = getattr(logging, _lvl_name, logging.INFO)
+        _root_log = logging.getLogger()
+        _root_log.setLevel(_lvl)
+        if not _root_log.handlers:
+            _sh = logging.StreamHandler(sys.stdout)
+            _sh.setFormatter(logging.Formatter(f"%(asctime)s - [GPU {gpu_id}] - %(levelname)s - %(message)s"))
+            _root_log.addHandler(_sh)
 
         from utils import (
             Config,
