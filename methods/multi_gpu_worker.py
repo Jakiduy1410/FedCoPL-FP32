@@ -44,12 +44,12 @@ def gpu_worker_main(worker_idx, gpu_id, task_queue, result_queue, worker_init_cf
         warnings.filterwarnings("ignore", message=".*epoch parameter.*")
         _lvl_name = os.environ.get("WORKER_LOG_LEVEL", "INFO").upper()
         _lvl = getattr(logging, _lvl_name, logging.INFO)
-        _root_log = logging.getLogger()
-        _root_log.setLevel(_lvl)
-        if not _root_log.handlers:
-            _sh = logging.StreamHandler(sys.stdout)
-            _sh.setFormatter(logging.Formatter(f"%(asctime)s - [GPU {gpu_id}] - %(levelname)s - %(message)s"))
-            _root_log.addHandler(_sh)
+        logging.basicConfig(
+            level=_lvl,
+            format=f"%(asctime)s - [GPU {gpu_id}] - %(levelname)s - %(message)s",
+            stream=sys.stdout,
+            force=True,
+        )
 
         from utils import (
             Config,
@@ -178,6 +178,10 @@ def gpu_worker_main(worker_idx, gpu_id, task_queue, result_queue, worker_init_cf
                 t0 = time.time()
                 r = payload["round"]
                 c = payload["client"]
+                print(
+                    f"[GPU {gpu_id}] >>> Start Round {r} Client {c} ({len(train_dataset_fed_use[c].filepaths)} imgs)",
+                    flush=True,
+                )
                 if os.environ.get("PARALLEL_CLIENT_SEED", "1") == "1":
                     task_seed = int(obj_conf.OPTIM_SEED) * 10000 + int(r) * 100 + int(c)
                     become_deterministic(task_seed)
@@ -256,6 +260,11 @@ def dispatch_lpt(worker_in_queues, result_queue, jobs, make_task):
             raise RuntimeError(f"Unexpected worker message status={status!r}")
         w = data["worker_idx"]
         results[data["client"]] = data
+        if "elapsed" in data:
+            print(
+                f"  [GPU {data['gpu_id']}] <<< Done Client {data['client']} in {data['elapsed']:.1f}s ({len(results)}/{len(jobs)})",
+                flush=True,
+            )
         in_flight -= 1
         if pending:
             _, job = pending.pop(0)
