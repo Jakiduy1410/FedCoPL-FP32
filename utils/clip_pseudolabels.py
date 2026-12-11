@@ -158,11 +158,16 @@ def compute_logits(
     clip_model.eval()
 
     for img, aug_1, idxs, label, img_path in tqdm(dataloader):
+        _use_amp = torch.cuda.is_available() and (os.environ.get("USE_AMP_FP16", os.environ.get("USE_AMP", "1")) == "1")
         with torch.no_grad():
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=_use_amp):
+                if pre:
+                    logits_per_image, feature = forward_method(img, pre)
+                else:
+                    logits_per_image = forward_method(img, pre)
+            logits_per_image = logits_per_image.float()
             if pre:
-                logits_per_image, feature =  forward_method(img, pre)
-            else :
-                logits_per_image = forward_method(img, pre)
+                feature = feature.float()
             probs = F.softmax(logits_per_image / T, dim=-1)
         if pre:
             features.append(feature)

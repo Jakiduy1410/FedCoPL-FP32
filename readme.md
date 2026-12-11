@@ -17,9 +17,17 @@ Clean, reproducible Pure IEEE-754 FP32 baseline forked/patched from [`krumpguo/F
 - **LPT Multi-GPU Worker Pool (`PARALLEL_GPU_IDS`)**: Automatically parallelizes 10 clients across `T4 x 2` on Kaggle using Longest Processing Time first scheduling, with seamless 1-GPU fallback.
 - **Per-Round Checkpointing & Resume (`ALLOW_RESUME=1`)**: Saves `checkpoint_latest.pt` after each round.
 
+## Branches
+- **`main`**: Pure IEEE-754 FP32 baseline (`mixed_precision: 'no'`, `allow_tf32=False`, no `autocast`/`GradScaler`).
+- **`amp-fp16`**: Same 100% clean baseline (zero C1/C2/C3 hooks), with built-in **Safe AMP FP16** (`USE_AMP_FP16=1`, `AMP_INIT_SCALE=1024.0`, FP32 master weights, FP32 loss/softmax outside `autocast`, `unscale_` before `clip_grad_norm_`, and `persistent_workers=True`). Set `USE_AMP_FP16=0` to fall back to Pure FP32 at any time.
+
 ## Quick Start
 ```bash
+# Pure FP32 baseline (main)
 git clone https://github.com/Jakiduy1410/FedCoPL-FP32.git
+
+# Safe AMP FP16 baseline (amp-fp16) — ready for Kaggle T4 & clean C1/C2/C3 hooking
+git clone -b amp-fp16 https://github.com/Jakiduy1410/FedCoPL-FP32.git
 cd FedCoPL-FP32
 pip install -q ftfy regex accelerate PyYAML packaging
 ```

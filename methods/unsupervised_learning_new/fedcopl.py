@@ -100,12 +100,32 @@ class TrainerBase:
 
     def model_backward_and_update(self, loss, names=None):
         self.model_zero_grad(names)
-        self.model_backward(loss)
+        if not torch.isfinite(loss).all():
+            log.warning("[AMP Guard] Non-finite loss detected; skipping optimizer step.")
+            return
         _clip = float(os.environ.get("GRAD_CLIP_NORM", "1.0") or 0)
-        if _clip > 0 and hasattr(self, "model"):
-            torch.nn.utils.clip_grad_norm_(self.model.image_encoder.transformer.ctx_learner.parameters(), max_norm=_clip)
-            torch.nn.utils.clip_grad_norm_(self.model.prompt_learner.ctx_learner.parameters(), max_norm=_clip)
-        self.model_update(names)
+        if getattr(self, "use_amp", False) and getattr(self, "scaler", None) is not None and self.scaler.is_enabled():
+            self.scaler.scale(loss).backward()
+            _names = self.get_model_names(names)
+            for _n in _names:
+                if self._optims[_n] is not None:
+                    self.scaler.unscale_(self._optims[_n])
+            if _clip > 0 and hasattr(self, "model"):
+                torch.nn.utils.clip_grad_norm_(self.model.image_encoder.transformer.ctx_learner.parameters(), max_norm=_clip)
+                torch.nn.utils.clip_grad_norm_(self.model.prompt_learner.ctx_learner.parameters(), max_norm=_clip)
+            _scale_before = self.scaler.get_scale()
+            for _n in _names:
+                if self._optims[_n] is not None:
+                    self.scaler.step(self._optims[_n])
+            self.scaler.update()
+            if self.scaler.get_scale() < _scale_before:
+                self.amp_overflow_skips = getattr(self, "amp_overflow_skips", 0) + 1
+        else:
+            self.model_backward(loss)
+            if _clip > 0 and hasattr(self, "model"):
+                torch.nn.utils.clip_grad_norm_(self.model.image_encoder.transformer.ctx_learner.parameters(), max_norm=_clip)
+                torch.nn.utils.clip_grad_norm_(self.model.prompt_learner.ctx_learner.parameters(), max_norm=_clip)
+            self.model_update(names)
 
     def detect_anomaly(self, loss):
         if not torch.isfinite(loss).all():
@@ -153,6 +173,10 @@ class FedCoPL(TrainerBase):
         self.clip_model.encoder_name = self.config.VIS_ENCODER
         self.transform_train = self.modify_transform(self.transform)
         self.template = self.config.PROMPT_TEMPLATE
+        self.use_amp = torch.cuda.is_available() and (os.environ.get("USE_AMP_FP16", os.environ.get("USE_AMP", "1")) == "1")
+        _init_scale = float(os.environ.get("AMP_INIT_SCALE", "1024.0"))
+        self.scaler = torch.amp.GradScaler("cuda", init_scale=_init_scale, enabled=self.use_amp)
+        self.amp_overflow_skips = 0
 
     def modify_transform(self, transform):
         """
@@ -230,13 +254,15 @@ class FedCoPL(TrainerBase):
     def _before_train(self, train_data, val_data=None, train_transform=None, val_transform=None):
         # Declare the data pre processing for train and validation data
         train_data.transform = train_transform
+        _nw = 0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))
         train_loader = torch.utils.data.DataLoader(
             train_data,
             batch_size=self.config.BATCH_SIZE,
             shuffle=True,
             worker_init_fn=seed_worker,
             generator=g,
-            num_workers=(0 if os.name == "nt" else int(os.environ.get("DL_NUM_WORKERS", "2"))),
+            num_workers=_nw,
+            persistent_workers=(_nw > 0),
             drop_last=False,
             pin_memory=(torch.cuda.is_available()),
         )
@@ -630,10 +656,13 @@ class FedCoPL(TrainerBase):
 
             img, label = img.to(self.device), label.to(self.device)
 
-            logits = forward_method(img)
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=getattr(self, "use_amp", False)):
+                logits = forward_method(img)
+            logits = logits.float()
             loss = self.define_loss_function(logits, label, idxs)
 
-            total_loss += loss.item()
+            loss_val = float(loss.detach().item()) if torch.isfinite(loss).all() else 0.0
+            total_loss += loss_val
             accelerator.wait_for_everyone()
             
             self.model_backward_and_update(loss)
@@ -742,7 +771,9 @@ class FedCoPL(TrainerBase):
         for img, aug_1, idxs, label, img_path in test_loader:
             label = label.to(self.device)
             img = img.to(self.device)
-            logits = forward_method(img)
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=getattr(self, "use_amp", False)):
+                logits = forward_method(img)
+            logits = logits.float()
             pred = torch.argmax(logits, dim=1)
 
             predictions.append(pred)
